@@ -18,10 +18,13 @@ app.get("/", (req, res) => {
 app.get("/check", (req, res) => {
     res.json({
         server: "working",
-        apiKeyFound: Boolean(process.env.OPENAI_API_KEY)
+        apiKeyFound: Boolean(process.env.OPENAI_API_KEY),
+        elevenLabsKeyFound: Boolean(process.env.ELEVENLABS_API_KEY),
+        voiceIdFound: Boolean(process.env.ELEVENLABS_VOICE_ID)
     });
 });
 
+// OpenAI chat
 app.post("/chat", async (req, res) => {
     try {
         const apiKey = process.env.OPENAI_API_KEY;
@@ -32,7 +35,6 @@ app.post("/chat", async (req, res) => {
             });
         }
 
-        const openai = new OpenAI({ apiKey });
         const { message } = req.body;
 
         if (!message || typeof message !== "string") {
@@ -40,6 +42,8 @@ app.post("/chat", async (req, res) => {
                 error: "Xabar yuborilmadi."
             });
         }
+
+        const openai = new OpenAI({ apiKey });
 
         const response = await openai.chat.completions.create({
             model: "gpt-4.1-mini",
@@ -64,6 +68,69 @@ app.post("/chat", async (req, res) => {
 
         res.status(500).json({
             error: "SAKINA hozir javob bera olmadi."
+        });
+    }
+});
+
+// ElevenLabs text-to-speech
+app.post("/tts", async (req, res) => {
+    try {
+        const apiKey = process.env.ELEVENLABS_API_KEY;
+        const voiceId = process.env.ELEVENLABS_VOICE_ID;
+        const { text } = req.body;
+
+        if (!apiKey || !voiceId) {
+            return res.status(503).json({
+                error: "ElevenLabs sozlamalari Render serverida topilmadi."
+            });
+        }
+
+        if (!text || typeof text !== "string" || !text.trim()) {
+            return res.status(400).json({
+                error: "Ovozga aylantirish uchun matn yuborilmadi."
+            });
+        }
+
+        const response = await fetch(
+            `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
+            {
+                method: "POST",
+                headers: {
+                    "xi-api-key": apiKey,
+                    "Content-Type": "application/json",
+                    "Accept": "audio/mpeg"
+                },
+                body: JSON.stringify({
+                    text: text,
+                    model_id: "eleven_multilingual_v2"
+                })
+            }
+        );
+
+        if (!response.ok) {
+            const errorText = await response.text();
+            console.error("ElevenLabs xatosi:", response.status, errorText);
+
+            return res.status(502).json({
+                error: "ElevenLabs ovoz yaratolmadi."
+            });
+        }
+
+        const audioBuffer = Buffer.from(
+            await response.arrayBuffer()
+        );
+
+        res.setHeader("Content-Type", "audio/mpeg");
+        res.setHeader("Content-Length", audioBuffer.length);
+        res.setHeader("Cache-Control", "no-store");
+
+        res.send(audioBuffer);
+
+    } catch (error) {
+        console.error("TTS xatosi:", error.message);
+
+        res.status(500).json({
+            error: "Ovoz yaratishda server xatoligi yuz berdi."
         });
     }
 });
